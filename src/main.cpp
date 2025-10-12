@@ -14,6 +14,9 @@
 
 // -- BME280 Temperature/Humidity/Pressure Sensor --
 #ifdef HAS_BME280
+  #define BME280_SDA 19
+  #define BME280_SCL 20
+  #define BME280_ADDR 0x76
   #include <Adafruit_Sensor.h>
   #include <Adafruit_BME280.h>
   Adafruit_BME280 bme;
@@ -41,8 +44,6 @@ WiFiMulti wifiMulti;
 #include <InfluxDbCloud.h>
 
 #define INFLUXDB_URL "https://us-east-1-1.aws.cloud2.influxdata.com"
-#define INFLUXDB_TOKEN "agsz5X5gh_n-33dOE2u-bRHlMC9v1NZiMBnL_TBwQ_w0HfloR_pdgTps7qPxhdas_upsc8smMa7c7SBXpbV-4A=="
-#define INFLUXDB_ORG "5d8b645177e31682"
 #define INFLUXDB_BUCKET "moldbuster"
 #define TZ_INFO "AEST-10AEDT,M10.1.0,M4.1.0/3"
 InfluxDBClient client(INFLUXDB_URL, INFLUXDB_ORG, INFLUXDB_BUCKET, INFLUXDB_TOKEN, InfluxDbCloud2CACert);
@@ -68,10 +69,8 @@ void setup() {
 #endif
 
 #ifdef HAS_BME280 
-  Wire.begin(19, 20);
-  status = bme.begin(0x76, &Wire);  
-  // You can also pass in a Wire library object like &Wire2
-  // status = bme.begin(0x76, &Wire2)
+  Wire.begin(BME280_SDA, BME280_SCL);
+  status = bme.begin(BME280_ADDR, &Wire);  
   if (!status) {
     Serial.println("Could not find a valid BME280 sensor, check wiring, address, sensor ID!");
     Serial.print("SensorID was: 0x"); Serial.println(bme.sensorID(),16);
