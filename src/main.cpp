@@ -1,24 +1,40 @@
 #include <Arduino.h>
 
-#include <Adafruit_Sensor.h>
-#include <Adafruit_BME280.h>
+// ----------------------------------------------------------------------------
+// Various preprocessor directives in this file are marked as
+// HAS_<FEATURE>, which, if enabled, automatically tries to connect
+// to the real sensor. If the define isn't active, it creates a "dummy"
+// version of the sensor, outputting fake data for testing and development
+// purposes.
+// 
+// This is intended to assist developers who do not have the physical hardware
+// but can contribute to the data processing and IoT connectivity parts of this
+// project.
+// ----------------------------------------------------------------------------
+
+// -- BME280 Temperature/Humidity/Pressure Sensor --
+#ifdef HAS_BME280
+  #include <Adafruit_Sensor.h>
+  #include <Adafruit_BME280.h>
+  Adafruit_BME280 bme;
+#endif
 
 // -- LED Multi Seg Display --
-#include <TM1637Display.h>
-
-// Module connection pins (Digital Pins)
-#define CLK 40
-#define DIO 39
+#ifdef HAS_LED_DISPLAY
+  #include <TM1637Display.h>
+  // Module connection pins (Digital Pins)
+  #define CLK 40
+  #define DIO 39
+  TM1637Display display(CLK, DIO);
+#endif
 
 // The amount of time (in milliseconds) between tests
 #define TEST_DELAY   2000
-TM1637Display display(CLK, DIO);
 
 // -- MQTT Parameters --
 #include <WiFiMulti.h>
 WiFiMulti wifiMulti;
 #define DEVICE "ESP32"
-Adafruit_BME280 bme;
 
 // -- Influx DB Client
 #include <InfluxDbClient.h>
@@ -44,15 +60,15 @@ void setup() {
   unsigned status;
   while(!Serial); 
 
+#ifdef HAS_LED_DISPLAY
   uint8_t data[] = { 0xff, 0xff, 0xff, 0xff };
   display.setBrightness(0x0f);
-
   // All segments on
   display.setSegments(data);
+#endif
 
+#ifdef HAS_BME280 
   Wire.begin(19, 20);
-    
-  // default settings
   status = bme.begin(0x76, &Wire);  
   // You can also pass in a Wire library object like &Wire2
   // status = bme.begin(0x76, &Wire2)
@@ -66,6 +82,9 @@ void setup() {
     while (1) delay(10);
   }
   Serial.println("Connected to BME280 sensor");
+#else
+  Serial.println("[DUMMY] Connected to BME280 sensor");
+#endif
   
   WiFi.mode(WIFI_STA);
   wifiMulti.addAP(WIFI_SSID, WIFI_PASSWORD);
@@ -93,9 +112,17 @@ void setup() {
 }
 
 void loop() {
+#ifdef HAS_BME280
   temperature = bme.readTemperature();
   humidity = bme.readHumidity();
   pressure = bme.readPressure();
+#else
+  // Dummy sensor curves
+  temperature = 5 * sin(millis() / (float)10000) + 20;
+  humidity = 50 * cos((millis()/ (float)5000) + 50) + 50;
+  pressure = 5000;
+  Serial.printf("[DUMMY] ");
+#endif
   Serial.printf("Temperature: %fC\tHumidity: %f%%RH\tPressure: %fPa\n", temperature, humidity, pressure);
   displayLEDs(1);
   delay(400);
@@ -107,23 +134,32 @@ void displayLEDs(int8_t mode) {
     // Temperature
     case(0):
     {
+#ifdef HAS_LED_DISPLAY
       uint16_t temperature_int = (uint16_t)(temperature * 10);
       // Set bitmask for decimal point at second position (1 << 8 - 2)
       uint16_t dot_bitmask = 1 << (8 - 2);
       display.showNumberDecEx(temperature_int, dot_bitmask, false, 3, 0);
       display.showNumberHexEx(0xc, dot_bitmask, false, 1, 3);
+#else
+      Serial.printf("[DUMMY] LED Displaying %fC\n", temperature);
+#endif
       break;
     }
-   case(1):
-      {
-        // Technically only does a truncation cast 
-        uint16_t humidity_int = (uint16_t)(humidity);
-        display.showNumberDecEx(humidity_int, 0, false, 2, 0);
-        // (r H)
-        byte segments[] = {0b01010000, 0b01110110};
-        display.setSegments(segments, 2, 2);
-        break;
-      }
+    // Humidity
+    case(1):
+    {
+#ifdef HAS_LED_DISPLAY
+      // Technically only does a truncation cast 
+      uint16_t humidity_int = (uint16_t)(humidity);
+      display.showNumberDecEx(humidity_int, 0, false, 2, 0);
+      // (r H)
+      byte segments[] = {0b01010000, 0b01110110};
+      display.setSegments(segments, 2, 2);
+#else
+      Serial.printf("[DUMMY] LED Displaying %f%% RH\n", humidity);
+#endif
+      break;
+    }
   }
 
 }
