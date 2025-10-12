@@ -31,9 +31,6 @@
   TM1637Display display(CLK, DIO);
 #endif
 
-// The amount of time (in milliseconds) between tests
-#define TEST_DELAY   2000
-
 // -- MQTT Parameters --
 #include <WiFiMulti.h>
 WiFiMulti wifiMulti;
@@ -43,23 +40,55 @@ WiFiMulti wifiMulti;
 #include <InfluxDbClient.h>
 #include <InfluxDbCloud.h>
 
+// -- IR Sender Details
+#include <IRsend.h>
+#define IR_PIN 4
+IRsend irsend(IR_PIN);
+
 #define INFLUXDB_URL "https://us-east-1-1.aws.cloud2.influxdata.com"
 #define INFLUXDB_BUCKET "moldbuster"
 #define TZ_INFO "AEST-10AEDT,M10.1.0,M4.1.0/3"
 InfluxDBClient client(INFLUXDB_URL, INFLUXDB_ORG, INFLUXDB_BUCKET, INFLUXDB_TOKEN, InfluxDbCloud2CACert);
 Point sensor(PERSONAL_ESP_NAME);
 
+// Constant commands for controlling aircon
+// Note signals are little endian
+#define NEC_ADDR 0xE710
+const uint32_t cmd_power = irsend.encodeNEC(NEC_ADDR, 0xFF00);
+const uint32_t cmd_high = irsend.encodeNEC(NEC_ADDR, 0xE916);
+const uint32_t cmd_dry = irsend.encodeNEC(NEC_ADDR, 0xF30C);
+
+// How long between sending commands?
+#define IR_SEND_WAIT_TIME 500
+
 // Global variables for last read BME280 values
 float temperature;
 float humidity;
 float pressure;
 
+// Lower and upper humidity levels.
+float low_humidity_thres = 35;
+float high_humidity_thres = 60;
+
+// Initial state of aircon.
+// We'll need to keep track of this as this is stateless from our end.
+// - i.e. our `cmd_power` command is identical for ON and OFF.
+bool isAirconOn = false;
+// Prevent turning on or off the aircon within some time of the last action.
+// Will prevent lockup states from doing undefined actions.
+#define AIRCON_COOLDOWN_TIME (5 * 1000)
+uint32_t last_aircon_change = 0;
+
 void displayLEDs(int8_t mode);
+void airconLogic();
 
 void setup() {
   Serial.begin(9600);
   unsigned status;
   while(!Serial); 
+
+  // Begin sending over IR
+  irsend.begin();
 
 #ifdef HAS_LED_DISPLAY
   uint8_t data[] = { 0xff, 0xff, 0xff, 0xff };
@@ -119,12 +148,55 @@ void loop() {
   // Dummy sensor curves
   temperature = 5 * sin(millis() / (float)10000) + 20;
   humidity = 50 * cos((millis()/ (float)5000) + 50) + 50;
-  pressure = 5000;
+  pressure = 100000;
   Serial.printf("[DUMMY] ");
 #endif
   Serial.printf("Temperature: %fC\tHumidity: %f%%RH\tPressure: %fPa\n", temperature, humidity, pressure);
   displayLEDs(1);
+  airconLogic();
   delay(400);
+}
+
+// Handles turning on and off aircon for bang-bang control.
+// Diagram of bang-bang control algorithm:
+// Aircon    |  OFF  | ON | OFF |
+// ----------|-------|----|-----| <= Upper Humidity Threshold
+//           |       --   |    -|
+// Humidity  |     --| -  |  -- |
+//           |   --  |  - |--   |
+//           | --    |   --     | <= Lower Humidity Threshold
+//           |_____ TIME >> ____|
+
+void airconLogic() {
+  // Only process further logic if we have finished the cooldown.
+  if(millis() - last_aircon_change < AIRCON_COOLDOWN_TIME) {
+    Serial.println(last_aircon_change);
+    return;
+  }
+  // If humidity is lower than threshold,
+  // and aircon is currently ON.
+  if(humidity <= low_humidity_thres && isAirconOn) {
+    last_aircon_change = millis();
+    isAirconOn = false;
+    // turn off aircon
+    Serial.println("Turning off aircon...");
+    irsend.sendNEC(cmd_power); 
+  }
+  // If humidity is higher than threshold,
+  // and aircon is currently OFF
+  if(humidity >= high_humidity_thres && !isAirconOn) {
+    last_aircon_change = millis();
+    isAirconOn = true;
+    // turn on aircon
+    Serial.println("Turning on aircon...");
+    irsend.sendNEC(cmd_power); 
+    // Delay before sending more commands 
+    delay(IR_SEND_WAIT_TIME);
+    irsend.sendNEC(cmd_dry);
+    delay(IR_SEND_WAIT_TIME);
+    irsend.sendNEC(cmd_high);
+    return;
+  }
 }
 
 
