@@ -24,16 +24,13 @@ Adafruit_BME280 bme;
 #include <InfluxDbClient.h>
 #include <InfluxDbCloud.h>
 
-#define WIFI_SSID "john internet 2g"
-#define WIFI_PASSWORD "john password"
-
 #define INFLUXDB_URL "https://us-east-1-1.aws.cloud2.influxdata.com"
 #define INFLUXDB_TOKEN "agsz5X5gh_n-33dOE2u-bRHlMC9v1NZiMBnL_TBwQ_w0HfloR_pdgTps7qPxhdas_upsc8smMa7c7SBXpbV-4A=="
 #define INFLUXDB_ORG "5d8b645177e31682"
 #define INFLUXDB_BUCKET "moldbuster"
 #define TZ_INFO "AEST-10AEDT,M10.1.0,M4.1.0/3"
 InfluxDBClient client(INFLUXDB_URL, INFLUXDB_ORG, INFLUXDB_BUCKET, INFLUXDB_TOKEN, InfluxDbCloud2CACert);
-Point sensor("liamesp32");
+Point sensor(PERSONAL_ESP_NAME);
 
 // Global variables for last read BME280 values
 float temperature;
