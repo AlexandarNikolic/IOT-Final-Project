@@ -49,7 +49,6 @@ IRsend irsend(IR_PIN);
 #define INFLUXDB_BUCKET "moldbuster"
 #define TZ_INFO "AEST-10AEDT,M10.1.0,M4.1.0/3"
 InfluxDBClient client(INFLUXDB_URL, INFLUXDB_ORG, INFLUXDB_BUCKET, INFLUXDB_TOKEN, InfluxDbCloud2CACert);
-Point sensor(PERSONAL_ESP_NAME);
 
 // Constant commands for controlling aircon
 // Note signals are little endian
@@ -132,11 +131,6 @@ void setup() {
     Serial.print("InfluxDB connection failed: ");
     Serial.println(client.getLastErrorMessage());
   }
-
-  // Add tags
-  sensor.addTag("device", DEVICE);
-  sensor.addTag("location", "home");
-  sensor.addTag("esp32_id", String(WiFi.BSSIDstr().c_str()));
 }
 
 void loop() {
@@ -152,8 +146,18 @@ void loop() {
   Serial.printf("[DUMMY] ");
 #endif
   Serial.printf("Temperature: %fC\tHumidity: %f%%RH\tPressure: %fPa\n", temperature, humidity, pressure);
+  // Post to InfluxDB
+  Point point(PERSONAL_ESP_NAME);
+  point.addField("humidity", humidity);
+  point.addField("temperature", temperature);
+  point.addField("pressure", pressure);
+  Serial.println(point.toLineProtocol());
+  client.writePoint(point);
+  Serial.println(client.getLastErrorMessage());
+  
   displayLEDs(1);
-  airconLogic();
+  // No aircon logic for the moment
+  //airconLogic();
   delay(400);
 }
 
