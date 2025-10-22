@@ -50,6 +50,19 @@ IRsend irsend(IR_PIN);
 #define TZ_INFO "AEST-10AEDT,M10.1.0,M4.1.0/3"
 InfluxDBClient client(INFLUXDB_URL, INFLUXDB_ORG, INFLUXDB_BUCKET, INFLUXDB_TOKEN, InfluxDbCloud2CACert);
 
+// Set web server port to
+WiFiServer server(80);
+
+// Variable to store the HTTP request
+String header;
+
+// Current time
+unsigned long currentTime = millis();
+// Previous time
+unsigned long previousTime = 0;
+// Define timeout time in milliseconds
+const long timeoutTime = 5000;
+
 // Constant commands for controlling aircon
 // Note signals are little endian
 #define NEC_ADDR 0xE710
@@ -80,6 +93,7 @@ uint32_t last_aircon_change = 0;
 
 void displayLEDs(int8_t mode);
 void airconLogic();
+void webServer();
 
 void setup() {
   Serial.begin(9600);
@@ -122,6 +136,11 @@ void setup() {
     delay(100);
   }
 
+  Serial.println("WiFi connected.");
+  Serial.println("IP address: ");
+  Serial.println(WiFi.localIP());
+  server.begin();
+
   timeSync(TZ_INFO, "pool.ntp.org", "time.nis.gov");
 
   if(client.validateConnection()) {
@@ -158,6 +177,8 @@ void loop() {
   displayLEDs(1);
   // No aircon logic for the moment
   //airconLogic();
+
+  webServer();
   delay(400);
 }
 
@@ -237,4 +258,71 @@ void displayLEDs(int8_t mode) {
     }
   }
 
+}
+
+void webServer() {
+  WiFiClient client = server.available();
+
+  if (client) {
+    currentTime = millis();
+    previousTime = currentTime;
+    Serial.println("New Client.");
+    String currentLine = "";
+
+    while (client.connected() && currentTime - previousTime <= timeoutTime) {
+      currentTime = millis();
+      if (client.available()) {
+        char c = client.read();
+        header += c;
+        if (c == '\n') {
+          if (currentLine.length() == 0) {
+            // --- JSON endpoint for live data ---
+            if (header.indexOf("GET /data") >= 0) {
+              client.println("HTTP/1.1 200 OK");
+              client.println("Content-Type: application/json");
+              client.println("Connection: close");
+              client.println();
+              client.printf("{\"temperature\":%.2f,\"humidity\":%.2f,\"pressure\":%.2f}",
+                            temperature, humidity, pressure);
+              break;
+            }
+
+            // --- Main HTML page ---
+            client.println("HTTP/1.1 200 OK");
+            client.println("Content-type:text/html;charset=utf-8");
+            client.println("Connection: close");
+            client.println();
+
+            client.println("<!DOCTYPE html><html>");
+            client.println("<head><meta charset=\"UTF-8\" name=\"viewport\" content=\"width=device-width, initial-scale=1\">");
+            client.println("<style>html{font-family:Helvetica;text-align:center;} .value{font-size:30px;}</style>");
+            client.println("<script>");
+            client.println("async function updateData(){");
+            client.println("const res = await fetch('/data');");
+            client.println("const d = await res.json();");
+            client.println("document.getElementById('temp').innerText = d.temperature.toFixed(2)+' °C';");
+            client.println("document.getElementById('hum').innerText = d.humidity.toFixed(2)+' %';");
+            client.println("document.getElementById('pres').innerText = (d.pressure).toFixed(2)+' Pa';");
+            client.println("}");
+            client.println("setInterval(updateData,2000); window.onload = updateData;");
+            client.println("</script></head>");
+            client.println("<body><h1>ESP32 Live Sensors</h1>");
+            client.println("<p>Temperature: <span id='temp' class='value'>--</span></p>");
+            client.println("<p>Humidity: <span id='hum' class='value'>--</span></p>");
+            client.println("<p>Pressure: <span id='pres' class='value'>--</span></p>");
+            client.println("</body></html>");
+            client.println();
+            break;
+          } else {
+            currentLine = "";
+          }
+        } else if (c != '\r') {
+          currentLine += c;
+        }
+      }
+    }
+    header = "";
+    client.stop();
+    Serial.println("Client disconnected.");
+  }
 }
