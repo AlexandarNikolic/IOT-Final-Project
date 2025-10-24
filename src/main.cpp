@@ -57,11 +57,11 @@ WiFiServer server(80);
 String header;
 
 // Current time
-unsigned long currentTime = millis();
+uint32_t currentTime = millis();
 // Previous time
-unsigned long previousTime = 0;
+uint32_t previousTime = 0;
 // Define timeout time in milliseconds
-const long timeoutTime = 5000;
+const uint32_t timeoutTime = 5000;
 
 // Constant commands for controlling aircon
 // Note signals are little endian
