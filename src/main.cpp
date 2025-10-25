@@ -379,23 +379,79 @@ void webServer() {
             client.println("Connection: close");
             client.println();
 
-            client.println("<!DOCTYPE html><html>");
-            client.println("<head><meta charset=\"UTF-8\" name=\"viewport\" content=\"width=device-width, initial-scale=1\">");
-            client.println("<style>html{font-family:Helvetica;text-align:center;} .value{font-size:30px;}</style>");
-            client.println("<script>");
-            client.println("async function updateData(){");
-            client.println("const res = await fetch('/data');");
-            client.println("const d = await res.json();");
-            client.println("document.getElementById('temp').innerText = d.temperature.toFixed(2)+' °C';");
-            client.println("document.getElementById('hum').innerText = d.humidity.toFixed(2)+' %';");
-            client.println("document.getElementById('pres').innerText = (d.pressure).toFixed(2)+' Pa';");
-            client.println("}");
-            client.println("setInterval(updateData,2000); window.onload = updateData;");
-            client.println("</script></head>");
-            client.println("<body><h1>ESP32 Live Sensors</h1>");
+            if (header.indexOf("GET /aircon/on") >= 0) {
+              Serial.println("Aircon on");
+              // turn on aircon
+              isAirconOn = true;
+              Serial.println("Turning on aircon...");
+              irsend.sendNEC(cmd_power);
+            } else if (header.indexOf("GET /aircon/off") >= 0) {
+              // turn off aircon
+              isAirconOn = false;
+              Serial.println("Turning off aircon...");
+              irsend.sendNEC(cmd_power);
+            }
+
+            client.println("<!DOCTYPE html><html><head>");
+            client.println("<meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1'>");
+            client.println("<title>ESP32 Live Sensors</title>");
+            client.println("<style>");
+            client.println("html{font-family:Helvetica;text-align:center;background:#f7f7f7;}");
+            client.println(".value{font-size:24px;margin:5px;}");
+            client.println(".button{background-color:#4CAF50;border:none;color:white;padding:10px 30px;font-size:20px;cursor:pointer;}");
+            client.println(".buttonTurnOff{background-color:#C1121F;}");
+            client.println("</style>");
+            client.println("</head><body><h1>ESP32 Live Sensors</h1>");
+
+            // If the Aircon is off, it displays the ON button
+            client.println("<p>Aircon is <span id='airconState'>" + String(isAirconOn ? "ON" : "OFF") + "</span></p>");
+            client.println("<p><button id='airconBtn' class='button " + String(isAirconOn ? "buttonTurnOff" : "") + "'>");
+            client.println(isAirconOn ? "TURN OFF" : "TURN ON");
+            client.println("</button></p>");
+
+            // Sensor data + graphs
             client.println("<p>Temperature: <span id='temp' class='value'>--</span></p>");
+            client.println("<canvas id='tempChart' width='200' height='50'></canvas>");
+
             client.println("<p>Humidity: <span id='hum' class='value'>--</span></p>");
+            client.println("<canvas id='humChart' width='200' height='50'></canvas>");
+
             client.println("<p>Pressure: <span id='pres' class='value'>--</span></p>");
+            client.println("<canvas id='presChart' width='200' height='50'></canvas>");
+
+            // Load Chart.js from CDN
+            client.println("<script src='https://cdn.jsdelivr.net/npm/chart.js'></script>");
+
+            // JavaScript logic
+            client.println("<script>");
+            client.println("let tempData=[],humData=[],presData=[],labels=[];");
+            client.println("const tempChart=new Chart(document.getElementById('tempChart'),{type:'line',data:{labels:labels,datasets:[{label:'Temperature (°C)',data:tempData,borderColor:'red',fill:false}]},options:{animation:false,scales:{y:{beginAtZero:false}}}});");
+            client.println("const humChart=new Chart(document.getElementById('humChart'),{type:'line',data:{labels:labels,datasets:[{label:'Humidity (%)',data:humData,borderColor:'blue',fill:false}]},options:{animation:false,scales:{y:{beginAtZero:false}}}});");
+            client.println("const presChart=new Chart(document.getElementById('presChart'),{type:'line',data:{labels:labels,datasets:[{label:'Pressure (Pa)',data:presData,borderColor:'green',fill:false}]},options:{animation:false,scales:{y:{beginAtZero:false}}}});");
+
+            client.println("async function updateData(){");
+            client.println("const res=await fetch('/data');");
+            client.println("const d=await res.json();");
+            client.println("document.getElementById('temp').innerText=d.temperature.toFixed(2)+' °C';");
+            client.println("document.getElementById('hum').innerText=d.humidity.toFixed(2)+' %';");
+            client.println("document.getElementById('pres').innerText=d.pressure.toFixed(2)+' Pa';");
+            client.println("const now=new Date().toLocaleTimeString();");
+            client.println("if(labels.length>30){labels.shift();tempData.shift();humData.shift();presData.shift();}");
+            client.println("labels.push(now);tempData.push(d.temperature);humData.push(d.humidity);presData.push(d.pressure);");
+            client.println("tempChart.update();humChart.update();presChart.update();");
+            client.println("}");
+
+            client.println("document.getElementById('airconBtn').addEventListener('click', async ()=>{");
+            client.println("const action = document.getElementById('airconState').innerText === 'ON' ? 'off' : 'on';");
+            client.println("await fetch('/aircon/' + action);"); // background request to ESP32
+            client.println("document.getElementById('airconState').innerText = action === 'on' ? 'ON' : 'OFF';");
+            client.println("const btn=document.getElementById('airconBtn');");
+            client.println("btn.innerText = action === 'on' ? 'TURN OFF' : 'TURN ON';");
+            client.println("btn.classList.toggle('buttonTurnOff');");
+            client.println("});");
+
+            client.println("setInterval(updateData,2000); window.onload=updateData;");
+            client.println("</script>");
             client.println("</body></html>");
             client.println();
             break;
