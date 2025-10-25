@@ -325,13 +325,13 @@ void webServer() {
 
             // Sensor data + graphs
             client.println("<p>Temperature: <span id='temp' class='value'>--</span></p>");
-            client.println("<canvas id='tempChart' width='400' height='150'></canvas>");
+            client.println("<canvas id='tempChart' width='200' height='50'></canvas>");
 
             client.println("<p>Humidity: <span id='hum' class='value'>--</span></p>");
-            client.println("<canvas id='humChart' width='400' height='150'></canvas>");
+            client.println("<canvas id='humChart' width='200' height='50'></canvas>");
 
             client.println("<p>Pressure: <span id='pres' class='value'>--</span></p>");
-            client.println("<canvas id='presChart' width='400' height='150'></canvas>");
+            client.println("<canvas id='presChart' width='200' height='50'></canvas>");
 
             // Load Chart.js from CDN
             client.println("<script src='https://cdn.jsdelivr.net/npm/chart.js'></script>");
