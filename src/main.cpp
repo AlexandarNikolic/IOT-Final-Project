@@ -77,6 +77,22 @@ const uint32_t cmd_dry = irsend.encodeNEC(NEC_ADDR, 0xF30C);
 
 // How long between sending commands?
 #define IR_SEND_WAIT_TIME 500
+TaskHandle_t rgb_led_task;
+
+// --- RGB LEDs Config ---
+#define LED_SPEED 10
+
+// Enum for updating LED actions
+enum LED_ACTION {
+  NONE,
+  AIRCON_TURNED_ON,
+  AIRCON_TURNED_OFF
+};
+
+// Volatile var for tracking recent LED actions.
+// - Updated by main thread tasks.
+// - Consumed by subthread LED tasks (i.e. set back to `NONE`).
+volatile LED_ACTION recent_action = NONE;
 
 // How long between uploading data to InfluxDB?
 #define DATA_UPLOAD_INTERVAL 5000
@@ -103,6 +119,7 @@ bool isAirconOn = false;
 uint32_t last_aircon_change = 0;
 
 void displayLEDs(int8_t mode);
+void displayRGB(void * parameter);
 void airconLogic();
 void webServer();
 void captureSensorData();
@@ -124,8 +141,18 @@ void setup() {
 
 #ifdef HAS_RGB_LEDS
   pixels.begin();
+  pixels.setBrightness(20);
   pixels.clear();
   pixels.show();
+  xTaskCreatePinnedToCore(
+    displayRGB,
+    "RGB LED Task",
+    10000,
+    NULL,
+    1,
+    &rgb_led_task,
+    0
+  );
 #endif
 
 #ifdef HAS_BME280 
@@ -205,6 +232,7 @@ void airconLogic() {
   // and aircon is currently ON.
   if(humidity <= low_humidity_thres && isAirconOn) {
     last_aircon_change = millis();
+    recent_action = AIRCON_TURNED_OFF;
     isAirconOn = false;
     // turn off aircon
     Serial.println("Turning off aircon...");
@@ -215,6 +243,7 @@ void airconLogic() {
   if(humidity >= high_humidity_thres && !isAirconOn) {
     last_aircon_change = millis();
     isAirconOn = true;
+    recent_action = AIRCON_TURNED_ON;
     // turn on aircon
     Serial.println("Turning on aircon...");
     irsend.sendNEC(cmd_power); 
@@ -283,6 +312,38 @@ void displayLEDs(int8_t mode) {
     }
   }
 
+}
+
+void displayRGB(void *parameter) {
+  while(true) {
+    // First, let's check if we need to display a recent LED event.
+    switch(recent_action) {
+      case(AIRCON_TURNED_ON):
+      case(AIRCON_TURNED_OFF):
+        // Green or red flashing depending on whether aircon was turned on or off.
+        uint32_t color = pixels.Color(
+          recent_action == AIRCON_TURNED_OFF ? 255 : 0,
+          recent_action == AIRCON_TURNED_ON ? 255 : 0,
+          0
+        );
+        for(uint16_t i = 0; i < 5; i++) {
+          pixels.fill(pixels.Color(0, 255, 0));
+          pixels.show();
+          delay(300);
+          pixels.clear();
+          pixels.show();
+          delay(300);
+        } 
+        break;
+    }
+    recent_action = NONE;
+    // Wrapping hue pattern.
+    // No need for mod as 16-bit Hue values will wrap automatically.
+    uint16_t hue = (millis() * LED_SPEED);
+    uint32_t fill_col = pixels.ColorHSV(hue, 255, 255);
+    pixels.fill(fill_col);
+    pixels.show();
+  }
 }
 
 void webServer() {
