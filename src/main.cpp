@@ -31,6 +31,13 @@
   TM1637Display display(CLK, DIO);
 #endif
 
+#ifdef HAS_RGB_LEDS
+  #include <Adafruit_NeoPixel.h>
+  #define RGB_LED_PIN 38
+  #define NUM_PIXELS 13
+  Adafruit_NeoPixel pixels(NUM_PIXELS, RGB_LED_PIN, NEO_GRB + NEO_KHZ800);
+#endif
+
 // -- MQTT Parameters --
 #include <WiFiMulti.h>
 WiFiMulti wifiMulti;
@@ -56,12 +63,10 @@ WiFiServer server(80);
 // Variable to store the HTTP request
 String header;
 
-// Current time
-uint32_t currentTime = millis();
 // Previous time
-uint32_t previousTime = 0;
+uint32_t previous_client_time = 0;
 // Define timeout time in milliseconds
-const uint32_t timeoutTime = 5000;
+const uint32_t client_timeout = 5000;
 
 // Constant commands for controlling aircon
 // Note signals are little endian
@@ -72,6 +77,12 @@ const uint32_t cmd_dry = irsend.encodeNEC(NEC_ADDR, 0xF30C);
 
 // How long between sending commands?
 #define IR_SEND_WAIT_TIME 500
+
+// How long between uploading data to InfluxDB?
+#define DATA_UPLOAD_INTERVAL 5000
+
+// Last sensor capture time
+uint32_t last_sensor_capture = 0;
 
 // Global variables for last read BME280 values
 float temperature;
@@ -94,6 +105,7 @@ uint32_t last_aircon_change = 0;
 void displayLEDs(int8_t mode);
 void airconLogic();
 void webServer();
+void captureSensorData();
 
 void setup() {
   Serial.begin(9600);
@@ -108,6 +120,12 @@ void setup() {
   display.setBrightness(0x0f);
   // All segments on
   display.setSegments(data);
+#endif
+
+#ifdef HAS_RGB_LEDS
+  pixels.begin();
+  pixels.clear();
+  pixels.show();
 #endif
 
 #ifdef HAS_BME280 
@@ -153,33 +171,18 @@ void setup() {
 }
 
 void loop() {
-#ifdef HAS_BME280
-  temperature = bme.readTemperature();
-  humidity = bme.readHumidity();
-  pressure = bme.readPressure();
-#else
-  // Dummy sensor curves
-  temperature = 5 * sin(millis() / (float)10000) + 20;
-  humidity = 50 * cos((millis()/ (float)5000) + 50) + 50;
-  pressure = 100000;
-  Serial.printf("[DUMMY] ");
-#endif
-  Serial.printf("Temperature: %fC\tHumidity: %f%%RH\tPressure: %fPa\n", temperature, humidity, pressure);
-  // Post to InfluxDB
-  Point point(PERSONAL_ESP_NAME);
-  point.addField("humidity", humidity);
-  point.addField("temperature", temperature);
-  point.addField("pressure", pressure);
-  Serial.println(point.toLineProtocol());
-  client.writePoint(point);
-  Serial.println(client.getLastErrorMessage());
-  
+  // Do we need to upload sensor data?
+  if(millis() - last_sensor_capture >= DATA_UPLOAD_INTERVAL) {
+    captureSensorData();
+    // Last sensor capture is updated after routine
+    // as it takes a little while to run.
+    last_sensor_capture = millis();
+  }
   displayLEDs(1);
   // No aircon logic for the moment
   //airconLogic();
 
   webServer();
-  delay(400);
 }
 
 // Handles turning on and off aircon for bang-bang control.
@@ -224,6 +227,28 @@ void airconLogic() {
   }
 }
 
+void captureSensorData() {
+#ifdef HAS_BME280
+  temperature = bme.readTemperature();
+  humidity = bme.readHumidity();
+  pressure = bme.readPressure();
+#else
+  // Dummy sensor curves
+  temperature = 5 * sin(millis() / (float)10000) + 20;
+  humidity = 50 * cos((millis()/ (float)5000) + 50) + 50;
+  pressure = 100000;
+  Serial.printf("[DUMMY] ");
+#endif
+  Serial.printf("Temperature: %fC\tHumidity: %f%%RH\tPressure: %fPa\n", temperature, humidity, pressure);
+  // Post to InfluxDB
+  Point point(PERSONAL_ESP_NAME);
+  point.addField("humidity", humidity);
+  point.addField("temperature", temperature);
+  point.addField("pressure", pressure);
+  Serial.println(point.toLineProtocol());
+  client.writePoint(point);
+  Serial.println(client.getLastErrorMessage());
+}
 
 void displayLEDs(int8_t mode) {
   switch(mode) {
@@ -264,12 +289,12 @@ void webServer() {
   WiFiClient client = server.available();
 
   if (client) {
-    currentTime = millis();
-    previousTime = currentTime;
+    uint32_t currentTime = millis();
+    previous_client_time = currentTime;
     Serial.println("New Client.");
     String currentLine = "";
 
-    while (client.connected() && currentTime - previousTime <= timeoutTime) {
+    while (client.connected() && currentTime - previous_client_time <= client_timeout) {
       currentTime = millis();
       if (client.available()) {
         char c = client.read();
